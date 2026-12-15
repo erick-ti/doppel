@@ -31,6 +31,9 @@ updates:
     cooldown:
       default-days: 7
     ignore:
+      # Lift when the accepted frontend runtime moves beyond Node 24.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
       # Lift when Next's eslint-plugin-import, eslint-plugin-jsx-a11y and
       # eslint-plugin-react dependencies all accept ESLint 10.
       - dependency-name: "eslint"

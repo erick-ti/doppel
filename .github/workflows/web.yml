@@ -25,18 +25,20 @@ jobs:
       - name: install Node 24
         uses: actions/setup-node@v7.2.0
         with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          node-version-file: web/.node-version
+          package-manager-cache: false
 
-      # `npm ci` installs exactly the committed lockfile (fails if package.json drifts).
+      - name: runtime guard tests
+        run: make test-runtime
+
+      # The preflight rejects an unexpected Node or npm before installing.
       - name: install deps
-        run: npm ci
+        run: make install
 
       - name: eslint
-        run: npm run lint
+        run: make lint
 
       # `output: "export"` static build. The ops-panel's NEXT_PUBLIC_* feed vars are optional;
       # absent, the panel renders "feed not configured", so the build needs no secrets.
       - name: next build (static export)
-        run: npm run build
+        run: make build

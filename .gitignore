@@ -233,3 +233,6 @@ __marimo__/
 
 # ROADMAP.md is a published doc; re-include it (overrides the global ignore that would exclude it).
 !ROADMAP.md
+
+# Commit only the frontend install policy, never a user npm config.
+!/web/.npmrc
