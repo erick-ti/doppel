@@ -25,6 +25,53 @@ hold derived CLAP scores, Deezer track-*page* links, and rationale text only. **
 or served**, and the live embedding pipeline is never invoked publicly. The site is a Next.js app built
 with `output: "export"` (no backend, no request-time inference); the source lives in [`web/`](web/).
 
+## Showcase development
+
+The frontend uses the exact Node version in `web/.node-version` and npm version
+in `web/package.json` (`devEngines.packageManager`, mirrored in `packageManager`
+because Dependabot's updater does not read `devEngines`). With fnm:
+
+```bash
+cd web
+fnm exec --using=.node-version make install smoke
+fnm exec --using=.node-version make dev
+```
+
+`make install` checks both versions, and that the two npm fields agree, before
+running `npm ci` with the script settings forced on the command line, so a user npm
+config cannot loosen them. `make smoke` runs
+the runtime fixtures, ESLint and the static export. Preview `out/` with
+`python3 -I -m http.server --bind 127.0.0.1 --directory out 3000`.
+
+Dependency installation accepts registry packages only and rejects unreviewed
+install scripts. The native resolver hook (`unrs-resolver`) is denied for every
+version; its packaged native bindings work without it. A script from any other
+package intentionally fails installation until reviewed. During a dependency
+update, use the pinned npm with `npm ci --ignore-scripts`, inspect
+`npm install-scripts ls` and the package's script, then record a denial or
+necessary approval in `allowScripts`. Rerun `make install smoke` without `--ignore-scripts` before
+accepting the update. Keep `npm: false`: the nonempty project map prevents
+user/global script approvals from supplying defaults. Do not blindly prune it.
+These controls limit installation behavior; builds still execute dependency code.
+
+Vercel controls the minor and patch version within Node 24.x. Its install and build commands
+each bootstrap the exact npm into a disposable directory, then check the runtime
+before running the app command. No global npm installation is needed. Bootstrap
+scripts are disabled separately; application installation keeps strict review
+active. The wrapper deliberately avoids `npx`, whose bootstrap flags can leak
+into the application command. See `web/vercel.json` and `web/scripts/vercel-npm.sh`.
+
+Review Node/npm pins during weekly dependency maintenance, changing both npm fields
+together. Adopt a new pair only
+after clean installation and the static build pass locally and in CI; the
+Vercel Node minor and patch remain provider-managed.
+
+Dependabot installs the pinned npm only when its image has that exact version
+cached; otherwise it logs `Using cached "npm@11" instead of the exact pin` and
+writes the lockfile with its newest cached npm 11. Before merging a Dependabot
+change to `web/package-lock.json`, check the updater log for that line and, if it
+appears, regenerate the lockfile with the pinned npm.
+
 ## Local development
 
 Requires Python 3.12+, [uv](https://docs.astral.sh/uv/), and Docker (the database runs in a
