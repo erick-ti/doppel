@@ -38,9 +38,10 @@ fnm exec --using=.node-version make dev
 ```
 
 `make install` checks both versions, and that the two npm fields agree, then runs
-the install-policy check before `npm ci`, which runs with the script settings forced
-and workspaces off on the command line, so neither a user npm config nor a
-`package.json` above `web/` that claims it as a workspace can change what it installs. Listing
+the install-policy check before `npm ci`, which runs with script review forced on
+and workspaces off on the command line, so a user npm config cannot loosen script
+review and a `package.json` above `web/` that claims it as a workspace cannot swap
+in a different lockfile or settings. Listing
 `test-runtime` first runs the fixtures before anything is installed. `make smoke` runs
 the fixtures, ESLint and the static export. Preview `out/` with
 `python3 -I -m http.server --bind 127.0.0.1 --directory out 3000`.
