@@ -4,7 +4,8 @@ runtime-check:
 	node scripts/check-runtime.mjs
 
 install: runtime-check
-	npm --ignore-scripts=false --strict-allow-scripts=true --dangerously-allow-all-scripts=false ci
+	node scripts/check-install-policy.mjs
+	npm --ignore-scripts=false --strict-allow-scripts=true --dangerously-allow-all-scripts=false --workspaces=false ci
 
 lint build dev: runtime-check
 	npm run $@

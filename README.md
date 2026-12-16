@@ -33,30 +33,56 @@ because Dependabot's updater does not read `devEngines`). With fnm:
 
 ```bash
 cd web
-fnm exec --using=.node-version make install smoke
+fnm exec --using=.node-version make test-runtime install smoke
 fnm exec --using=.node-version make dev
 ```
 
-`make install` checks both versions, and that the two npm fields agree, before
-running `npm ci` with the script settings forced on the command line, so a user npm
-config cannot loosen them. `make smoke` runs
-the runtime fixtures, ESLint and the static export. Preview `out/` with
+`make install` checks both versions, and that the two npm fields agree, then runs
+the install-policy check before `npm ci`, which runs with the script settings forced
+and workspaces off on the command line, so neither a user npm config nor a
+`package.json` above `web/` that claims it as a workspace can change what it installs. Listing
+`test-runtime` first runs the fixtures before anything is installed. `make smoke` runs
+the fixtures, ESLint and the static export. Preview `out/` with
 `python3 -I -m http.server --bind 127.0.0.1 --directory out 3000`.
 
 Dependency installation accepts registry packages only and rejects unreviewed
-install scripts. The native resolver hook (`unrs-resolver`) is denied for every
+install scripts. `npm ci` alone does not hold that line: it still links a directory
+dependency that is already in the lockfile, despite `allow-directory=none`, and it
+installs from an `npm-shrinkwrap.json` (the project's or a dependency's own) in
+preference to the lockfile. So `web/scripts/check-install-policy.mjs` runs before
+every `npm ci`, from `make install` and from the Vercel install command. It refuses
+a shrinkwrap; lockfile entries that are links, carry their own shrinkwrap or npm's
+internal `_` fields, are not hashed npm registry tarballs, or resolve to a tarball
+that does not match their location and recorded version; any bundle other than a
+hashed registry package listing its bundled children, with every row beneath it
+marked bundled (a mixed tree waits for review); bundled packages with install scripts; `overrides`;
+and any install script without an `allowScripts` decision. It reads the whole
+lockfile, so CI on Linux also sees scripts from macOS-only packages. It also requires
+`web/.npmrc` to match the reviewed settings byte for byte, with no comments, because
+npm's own parser can read lines a line-based check would miss. One of those settings,
+`dangerously-allow-all-scripts=false`, stops a user npm config from switching review
+off for a bare `npm ci` or `npm install`. An environment variable or a command-line
+flag still can, so install through `make install`.
+
+The native resolver hook (`unrs-resolver`) is denied for every
 version; its packaged native bindings work without it. A script from any other
 package intentionally fails installation until reviewed. During a dependency
-update, use the pinned npm with `npm ci --ignore-scripts`, inspect
-`npm install-scripts ls` and the package's script, then record a denial or
-necessary approval in `allowScripts`. Rerun `make install smoke` without `--ignore-scripts` before
-accepting the update. Keep `npm: false`: the nonempty project map prevents
-user/global script approvals from supplying defaults. Do not blindly prune it.
-These controls limit installation behavior; builds still execute dependency code.
+update, run `node scripts/check-install-policy.mjs` first: an undecided install
+script is expected at that point, and any other problem stops the review. Then use
+the pinned npm with `npm --workspaces=false ci --ignore-scripts`, inspect
+`npm --workspaces=false install-scripts ls` and the package's script, then record a denial or
+necessary approval in `allowScripts` (a name, an exact `name@version`, or exact
+versions joined by `||`; npm ignores ranges). Rerun `make test-runtime install smoke`
+without `--ignore-scripts` before accepting the update. Keep `npm: false`: the
+nonempty project map prevents user/global script approvals from supplying defaults.
+Do not blindly prune it. These controls limit installation behavior; builds still
+execute dependency code.
 
-Vercel controls the minor and patch version within Node 24.x. Its install and build commands
+Vercel controls the minor and patch version within the Node major that `engines.node`
+selects. Its install and build commands
 each bootstrap the exact npm into a disposable directory, then check the runtime
-before running the app command. No global npm installation is needed. Bootstrap
+before running the app command; the install command runs the install-policy check
+before that download. No global npm installation is needed. Bootstrap
 scripts are disabled separately; application installation keeps strict review
 active. The wrapper deliberately avoids `npx`, whose bootstrap flags can leak
 into the application command. See `web/vercel.json` and `web/scripts/vercel-npm.sh`.
@@ -64,7 +90,9 @@ into the application command. See `web/vercel.json` and `web/scripts/vercel-npm.
 Review Node/npm pins during weekly dependency maintenance, changing both npm fields
 together. Adopt a new pair only
 after clean installation and the static build pass locally and in CI; the
-Vercel Node minor and patch remain provider-managed.
+Vercel Node minor and patch remain provider-managed. The install-policy check
+restates npm 11 lockfile and `allowScripts` behavior, so recheck its rules against
+a new npm.
 
 Dependabot installs the pinned npm only when its image has that exact version
 cached; otherwise it logs `Using cached "npm@11" instead of the exact pin` and

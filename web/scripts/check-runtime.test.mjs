@@ -9,7 +9,9 @@ function fixture(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "doppel-runtime-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const dir of ["scripts", "bin", "home"]) mkdirSync(join(root, dir));
-  copyFileSync(new URL("./check-runtime.mjs", import.meta.url), join(root, "scripts/check-runtime.mjs"));
+  for (const file of ["check-runtime.mjs", "check-install-policy.mjs"]) {
+    copyFileSync(new URL(`./${file}`, import.meta.url), join(root, "scripts", file));
+  }
   copyFileSync(new URL("../Makefile", import.meta.url), join(root, "Makefile"));
   symlinkSync(process.execPath, join(root, "bin/node"));
   const major = process.versions.node.split(".")[0];
@@ -24,10 +26,18 @@ function fixture(t) {
   const save = () => writeFileSync(join(root, "package.json"), JSON.stringify(manifest));
   save();
   writeFileSync(join(root, ".node-version"), `${process.versions.node}\n`);
+  copyFileSync(new URL("../.npmrc", import.meta.url), join(root, ".npmrc"));
+  const lock = { lockfileVersion: 3, packages: { "": {}, "node_modules/dep": {
+    version: "1.0.0",
+    resolved: "https://registry.npmjs.org/dep/-/dep-1.0.0.tgz",
+    integrity: `sha512-${Buffer.alloc(64, 1).toString("base64")}`,
+  } } };
+  const saveLock = () => writeFileSync(join(root, "package-lock.json"), JSON.stringify(lock));
+  saveLock();
   const npm = (body) => writeFileSync(join(root, "bin/npm"), `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 });
   npm(`import { writeFileSync } from "node:fs";
 if (JSON.stringify(process.argv.slice(2)) === '["--version"]') console.log("11.19.0");
-else if (JSON.stringify(process.argv.slice(2)) === '["--ignore-scripts=false","--strict-allow-scripts=true","--dangerously-allow-all-scripts=false","ci"]') writeFileSync("installed", "yes");
+else if (JSON.stringify(process.argv.slice(2)) === '["--ignore-scripts=false","--strict-allow-scripts=true","--dangerously-allow-all-scripts=false","--workspaces=false","ci"]') writeFileSync("installed", "yes");
 else process.exit(90);`);
   const run = (args = ["/usr/bin/make", "install"], cwd = root) => spawnSync(args[0], args.slice(1), {
     cwd, encoding: "utf8", timeout: 10000,
@@ -40,7 +50,7 @@ else process.exit(90);`);
     assert.match(result.stderr, diagnostic);
     assert.equal(existsSync(join(root, "installed")), false);
   };
-  return { root, major, manifest, save, npm, run, guard, refused };
+  return { root, major, manifest, save, lock, saveLock, npm, run, guard, refused };
 }
 
 test("Make install accepts the exact pair; the guard resolves files from another directory", (t) => {
@@ -50,6 +60,13 @@ test("Make install accepts the exact pair; the guard resolves files from another
   assert.equal(readFileSync(join(f.root, "installed"), "utf8"), "yes");
   const nested = f.run([process.execPath, join(f.root, "scripts/check-runtime.mjs")], join(f.root, "home"));
   assert.equal(nested.status, 0, nested.stderr);
+});
+
+test("Make install stops on an install-policy problem before npm ci", (t) => {
+  const f = fixture(t);
+  f.lock.packages["node_modules/linked"] = { resolved: "../linked", link: true };
+  f.saveLock();
+  f.refused(f.run(), /install policy: node_modules\/linked: is a directory link/);
 });
 
 test("mismatched versions refuse installation", async (t) => {
