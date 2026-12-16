@@ -168,6 +168,10 @@ are complete. The next engine milestone is open. Candidates:
   "CLAP owns ranking" design rule, which would need a blind human-preference gate
   to justify.
 
+Dependency upgrades that need their own migration work, outside the weekly batch:
+the Anthropic Python SDK (0.x to the current major), huggingface-hub 2.x with the
+matching transformers and torch updates, and Redis 8.
+
 ## Non-Goals
 
 - User accounts, auth, or multi-tenancy. The live backend is single-user and
