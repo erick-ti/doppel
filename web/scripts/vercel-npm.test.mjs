@@ -9,7 +9,7 @@ function fixture(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "doppel-vercel-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const dir of ["app/scripts", "bin", "home", "tmp"]) mkdirSync(join(root, dir), { recursive: true });
-  for (const file of ["check-runtime.mjs", "vercel-npm.sh"]) {
+  for (const file of ["check-runtime.mjs", "check-install-policy.mjs", "vercel-npm.sh"]) {
     copyFileSync(new URL(`./${file}`, import.meta.url), join(root, "app/scripts", file));
   }
   symlinkSync(process.execPath, join(root, "bin/node"));
@@ -26,6 +26,14 @@ function fixture(t) {
       packageManager: { name: "npm", version: "11.19.0", onFail: "error" },
     },
   }));
+  copyFileSync(new URL("../.npmrc", import.meta.url), join(root, "app/.npmrc"));
+  const lock = { lockfileVersion: 3, packages: { "": {}, "node_modules/dep": {
+    version: "1.0.0",
+    resolved: "https://registry.npmjs.org/dep/-/dep-1.0.0.tgz",
+    integrity: `sha512-${Buffer.alloc(64, 1).toString("base64")}`,
+  } } };
+  const saveLock = () => writeFileSync(join(root, "app/package-lock.json"), JSON.stringify(lock));
+  saveLock();
   writeFileSync(join(root, "selected-npm.mjs"), `#!/usr/bin/env node
 import assert from "node:assert/strict";
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -38,9 +46,9 @@ if (JSON.stringify(args) === '["--version"]') {
   console.log(process.env.SELECTED_VERSION || "11.19.0");
 } else {
   assert.deepEqual(args.slice(0, 3), ["--ignore-scripts=false", "--strict-allow-scripts=true", "--dangerously-allow-all-scripts=false"]);
-  assert.ok([JSON.stringify(["ci"]), JSON.stringify(["run", "build"])].includes(JSON.stringify(args.slice(3))));
+  assert.ok([JSON.stringify(["--workspaces=false", "ci"]), JSON.stringify(["run", "build"])].includes(JSON.stringify(args.slice(3))));
   if (process.env.FAIL_APP) process.exit(9);
-  writeFileSync(join(root, args[3] === "ci" ? "installed" : "built"), "yes");
+  writeFileSync(join(root, args.at(-1) === "ci" ? "installed" : "built"), "yes");
 }
 `);
   // PATH contains only fixture executables. No real npm or network client can run.
@@ -76,7 +84,7 @@ chmodSync(join(prefix, "node_modules/.bin/npm"), 0o755);
     assert.equal(existsSync(join(root, "built")), false);
     cleaned();
   };
-  return { root, run, calls, cleaned, refused };
+  return { root, lock, saveLock, run, calls, cleaned, refused };
 }
 
 test("ci and build each bootstrap isolated pinned npm, select it, and clean up", (t) => {
@@ -93,8 +101,18 @@ test("ci and build each bootstrap isolated pinned npm, select it, and clean up",
   assert.notEqual(calls[0].prefix, calls[3].prefix);
   assert.deepEqual(calls[1].args, ["--version"]);
   assert.deepEqual(calls[4].args, ["--version"]);
-  assert.deepEqual(calls[2].args.slice(3), ["ci"]);
+  assert.deepEqual(calls[2].args.slice(3), ["--workspaces=false", "ci"]);
   assert.deepEqual(calls[5].args.slice(3), ["run", "build"]);
+});
+
+test("ci stops on an install-policy problem before bootstrapping npm", (t) => {
+  const f = fixture(t);
+  f.lock.packages["node_modules/linked"] = { resolved: "../linked", link: true };
+  f.saveLock();
+  const result = f.run(["ci"]);
+  f.refused(result, 1);
+  assert.match(result.stderr, /install policy: node_modules\/linked: is a directory link/);
+  assert.deepEqual(f.calls(), []);
 });
 
 test("bootstrap and selected-npm failures stop the app and clean up", async (t) => {

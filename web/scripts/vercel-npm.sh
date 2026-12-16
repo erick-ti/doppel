@@ -12,6 +12,10 @@ esac
 cd "$(dirname "$0")/.."
 project_dir=$PWD
 npm_version=$(node scripts/check-runtime.mjs --vercel-bootstrap)
+# Check the lockfile and .npmrc before downloading npm for an install.
+if [ "$operation" = ci ]; then
+    node scripts/check-install-policy.mjs
+fi
 bootstrap=$(mktemp -d "${TMPDIR:-/tmp}/doppel-npm.XXXXXXXX")
 trap 'rm -rf "$bootstrap"' 0
 trap 'exit 130' INT
@@ -30,6 +34,6 @@ export PATH
 cd "$project_dir"
 node scripts/check-runtime.mjs --vercel
 case "$operation" in
-    ci) npm --ignore-scripts=false --strict-allow-scripts=true --dangerously-allow-all-scripts=false ci ;;
+    ci) npm --ignore-scripts=false --strict-allow-scripts=true --dangerously-allow-all-scripts=false --workspaces=false ci ;;
     build) npm --ignore-scripts=false --strict-allow-scripts=true --dangerously-allow-all-scripts=false run build ;;
 esac
