@@ -17,7 +17,7 @@ dependencies = [
     "numpy>=2.5.5",
     "pgvector>=0.5.1",
     "python-dotenv>=1.2.4",
-    "rapidfuzz>=3.14.7",
+    "rapidfuzz>=4.0.1",
     "uvicorn[standard]>=0.54.0",
 ]
 
